@@ -1,0 +1,1 @@
+Acknowledged — MAR-85 covers the mobile scroll/drag fix, so I'll pick that up as its own subtask run. No direct code change needed on this parent task MAR-81; it continues to just track the subtasks (now MAR-82 through MAR-85).
