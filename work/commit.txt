@@ -1,0 +1,49 @@
+feat(MAR-95): the board as multica's, measured against its own screens
+
+The restyle that was reverted grew the type along with the spacing. This one
+does not touch type at all: it fixes the one thing that made every spacing,
+control and radius on the board 87.5% of multica's.
+
+multica's rem is the browser default (16px) and its type comes from px tokens,
+so a spacing step there is 4px. Here the UI font size setting *is* the root
+font size (14px by default, appearance.css), so `p-2` was 7px, `gap-4` 14px,
+an icon button 24.5px and a card 8.75px/10.5px inside — a 294px column pitch
+where multica's screen measures 296. The board and the task page now carry
+`.multica-metrics`, which sets `--spacing: 4px` and `--radius: 8px` for the
+subtree, so every rem-based utility inside them lands on multica's value at
+any UI font size, while type keeps coming from the px scale (text-caption,
+text-body …) and so never moves.
+
+With that in place, the board is multica's, token for token:
+
+- columns: 280px, 8px padding, 12px radius, and ONE `bg-board-column` wash
+  (`color-mix(in oklab, var(--muted) 40%, transparent)`) — the amber/blue
+  per-status tints are gone, as multica never tints a column by its status
+- column headers: the status glyph, the name at `text-caption` semibold, the
+  count beside it, and 28px ghost icon buttons (were 24px pills)
+- cards: `bg-board-card` / `border-board-card-border` / `--surface-shadow`,
+  8px radius, 10px/12px padding, 8px apart, hovering to `--surface-hover`;
+  the custom-status chip leads the chip row, as multica orders it
+- the drag overlay is multica's lifted card, at the card's own 256px
+- the list: 36px rows with no rules, hovering to `--surface-hover`, under 40px
+  rounded group headers on `--muted`, 4px apart, the add button on hover
+- labels: a solid pill in the label's own colour with dark/light ink by BT.601
+  luminance, as multica's LabelChip, instead of a bordered dot chip
+- the radius ladder and base radius are multica's (8px, xs .375 … xl 1.5), and
+  the surface family gains `--surface-hover` / `--surface-selected`
+
+Board tokens are declared the way multica declares them — a public name a
+theme can set, with multica's default in the var() fallback — so a theme can
+restyle the board (`--board-column-background`, `--board-card-radius`,
+`--board-card-padding-x/y`, `--board-card-gap`, `--issue-row-hover-background`
+…) without touching components.
+
+design/REFERENCE.md records the measured numbers and where each comes from,
+and scripts/design-shots.mjs is back: it shoots the board, a task and the chat
+at 375/768/1440 in light and dark against a mocked API and fails on sideways
+overflow.
+
+Verified: pnpm typecheck, pnpm lint, pnpm test (67 files, 320 tests), and the
+rendered board measured in Chromium — 296px pitch, 280/8/12px columns, 256px
+cards with 10px/12px padding and an 8px radius, 28px/6px buttons, 12px
+headings, 14px titles — every number multica's.
