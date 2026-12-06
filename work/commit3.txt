@@ -1,0 +1,45 @@
+feat(MAR-95): working sub-tasks, and a collapse that keeps the signal
+
+multica answers two different questions about a parent's children, and keeps
+both readable with the list shut. Bit answered neither.
+
+Which sub-task is being worked on: every sub-task row now carries the agent
+badge right after the identifier — the faces of the agents on that child, with
+multica's dimmed stack while they are only queued (as its list rows do).
+
+How many agents are on the children at all: one "N agents working" chip in the
+sub-tasks header — faces, a shimmering count, rounded-full bg-muted/60 px-2
+py-0.5, text-micro — ported from multica's SubIssuesAgentWorkingChip. It rides
+outside the disclosure, which is the whole point of it there: the signal
+survives a collapse. It reads the one shared active-runs query narrowed to the
+children, so a frame that does not touch them does not re-render the section,
+and a server without that endpoint falls back to the children's own
+agent_status.
+
+How far along they are: the header pill gains multica's 11px progress ring
+beside done/total.
+
+Collapsed items, as multica's issue-sidebar-section: a rail section's count
+now shows only while it is collapsed — an open section already lists what it
+counts — with `countWhenOpen` for a count the open list does not say itself
+(sub-task progress, a list cut at ten), a `status` slot outside the disclosure
+for chips that have to stay readable shut, an aria-expanded disclosure, and a
+title that truncates. Every disclosure in the app now slides: CollapsibleContent
+animates height and opacity over 180ms on multica's own easing
+(cubic-bezier(0.23, 1, 0.32, 1)), `flow-root` so a child's margins stay inside,
+clipping only while the height moves.
+
+ProgressRing and the agent badge move out of cloud-board.tsx into
+features/cloud/agent-activity.tsx, which the board and the task page share;
+the new chip lives there too.
+
+Measured on the task page, before → after: header ring absent → present,
+"N agents working" chip absent → "1 agent working" and still there with the
+list collapsed, the row being worked on bare → carrying the agent's face.
+scripts/design-checks.mjs grew those four assertions (the merged build fails
+all four, this one passes), and design/REFERENCE.md records which multica file
+each rule comes from.
+
+Verified: pnpm typecheck, pnpm lint, pnpm test (67 files, 321 tests),
+design-checks and design-shots (375/768/1440, light and dark, no sideways
+overflow) all pass.

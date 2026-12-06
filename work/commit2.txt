@@ -1,0 +1,47 @@
+feat(MAR-95): compact cards, slim scrollbars, menus that don't wrap
+
+Four notes on the board, each measured before and after.
+
+Compact, clean cards. multica's card is short because every row below the
+title is conditional (packages/views/issues/components/board-card.tsx): no
+meta row when there is nothing in it — never an "Unassigned" placeholder — the
+age hint rides with the assignee's name (showUpdatedHint), and the project chip
+stays out when the project is what the view is already about. Bit printed all
+three on every card, so an unassigned two-line card was 134px where multica's
+screen measures 82.5px. It is 82.5px now (an assigned one 110.5px), and the
+project chip shows only when more than one project is in sight.
+
+Scrollbars, as multica draws them (packages/ui/styles/base.css): 6px wide with
+a 3px rounded thumb in a translucent ink over a transparent track, darker under
+the pointer, instead of a 10px bar in the border colour. The board columns, the
+list and the sidebar carry `scrollbar-slim` — a styled scrollbar is never an
+overlay, so the thumb waits until the pointer is over the scroller, which is
+what multica's screens show. New tokens: --scrollbar-thumb, -hover, -track.
+
+The menu that wrapped. DropdownMenuContent forced the menu to the *trigger's*
+width (`w-(--radix-dropdown-menu-trigger-width)`), so a menu opened from a 28px
+icon button was as narrow as `min-w-32` and broke "Create sub-task from here"
+over two lines. It is now as wide as its widest item, never narrower than its
+trigger or 128px, and never wider than the space it has. Menu rows are
+multica's too: px-2 py-1.5, a 14px label (was 10.5px), 12px medium for section
+labels and shortcuts — in the context menu as well.
+
+The sidebar, as multica's panel nav (packages/views/layout/panel-nav.tsx): 280px
+wide (its clamp(200px, 280px, 320px) default), rows 32px with a 14px label,
+12px in from the side, 6px above and below, 10px between icon and label, the
+nav radius; section labels 28px with a 12px medium caption. The panel column
+carries `.multica-metrics`, so those numbers hold at any UI font size, and the
+nav height and padding read --nav-item-height / --nav-item-padding-y, as
+multica's appearance settings do. Menus are portaled out of the page, so the
+menu content carries the metrics itself.
+
+Measured in Chromium, before → after: card 134px → 82.5px, assigned 136px →
+110.5px, "Unassigned" printed → gone, nav row 28px/14px → 32px/14px, sidebar
+224px → 280px, "Create sub-task from here" wrapped → one line, menu rows
+7px padding/10.5px text → 6px/8px padding and 14px text.
+
+scripts/design-checks.mjs pins each of those numbers against the rendered app
+and exits non-zero when one drifts; design/REFERENCE.md records where each
+comes from in multica. Verified: pnpm typecheck, pnpm lint, pnpm test (67
+files, 321 tests), design-checks and design-shots (375/768/1440, light and
+dark, no sideways overflow) all pass.
