@@ -1,0 +1,58 @@
+name: Set minimum version
+
+# Changes the minimum safe version in the latest release's latest.json without
+# a new release: installs below it must update to the latest version.
+on:
+  workflow_dispatch:
+    inputs:
+      min_version:
+        description: lowest safe version (x.y.z), at most the latest release's version. Blank removes the minimum
+        required: false
+        type: string
+      message:
+        description: shown to users who are forced to update
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  set:
+    name: set minimum version
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Update latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIN_VERSION: ${{ inputs.min_version }}
+          MESSAGE: ${{ inputs.message }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${{ github.repository }}"
+          tag="$(gh release view -R "$repo" --json tagName --jq .tagName)"
+          mkdir -p out
+          gh release download "$tag" -R "$repo" -p latest.json -p checksums.txt -D out
+          version="$(jq -r .version out/latest.json)"
+          min="$(.github/scripts/check-min.sh "$version" "$MIN_VERSION")"
+          jq --arg min "$min" --arg message "$MESSAGE" '.min = $min | .message = $message' \
+            out/latest.json > out/latest.json.new
+          mv out/latest.json.new out/latest.json
+          cat out/latest.json
+          files=(out/latest.json)
+          if grep -q '  latest.json$' out/checksums.txt; then
+            sum="$(cd out && sha256sum latest.json)"
+            awk -v line="$sum" '/  latest.json$/ { print line; next } { print }' out/checksums.txt > out/checksums.txt.new
+            mv out/checksums.txt.new out/checksums.txt
+            files+=(out/checksums.txt)
+          fi
+          gh release upload "$tag" "${files[@]}" -R "$repo" --clobber
+          echo "Set min '${min}' on $tag (version $version)"
