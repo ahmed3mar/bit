@@ -14,6 +14,14 @@ on:
         required: false
         default: main
         type: string
+      min_version:
+        description: lowest safe version (x.y.z); older installs must update. Blank keeps the previous release's minimum
+        required: false
+        type: string
+      message:
+        description: shown to users who are forced to update (blank keeps the previous message when the minimum is kept)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,7 +39,13 @@ jobs:
     environment: production
     outputs:
       release_tag: ${{ steps.resolve.outputs.release_tag }}
+      min: ${{ steps.min.outputs.min }}
+      message: ${{ steps.min.outputs.message }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts
+
       - name: Resolve and validate release tag
         id: resolve
         env:
@@ -55,6 +69,28 @@ jobs:
             exit 1
           }
           echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+      # The minimum safe version for latest.json, checked before the build.
+      # Without min_version, the previous release's min (and message) carry on.
+      - name: Resolve and validate the minimum version
+        id: min
+        env:
+          RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
+          MIN_VERSION: ${{ inputs.min_version }}
+          MESSAGE: ${{ inputs.message }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          min="$MIN_VERSION" message="$MESSAGE"
+          if [[ -z "$min" ]]; then
+            previous="$(curl -fsSL "https://github.com/${{ github.repository }}/releases/latest/download/latest.json" 2>/dev/null || true)"
+            min="$(jq -r '.min // ""' <<<"$previous" 2>/dev/null || true)"
+            [[ -n "$message" ]] || message="$(jq -r '.message // ""' <<<"$previous" 2>/dev/null || true)"
+            echo "Keeping the previous minimum: '${min}'"
+          fi
+          min="$(.github/scripts/check-min.sh "$RELEASE_TAG" "$min")"
+          echo "min=$min" >> "$GITHUB_OUTPUT"
+          { echo "message<<EOF_MESSAGE"; printf '%s\n' "$message"; echo EOF_MESSAGE; } >> "$GITHUB_OUTPUT"
 
       - name: Create the tag in the source if missing
         env:
@@ -180,7 +216,9 @@ jobs:
 
       # Notarizing needs an App Store Connect API key (Developer role): the .p8
       # contents, its key id and its issuer id. The ticket is stapled into each
-      # disk image, so Gatekeeper accepts it offline too.
+      # disk image, and into the Bit.app beside it (the same signed bundle the
+      # image holds, so notarizing the image covers it) that the in-app update
+      # zip is made from, so Gatekeeper accepts both offline too.
       - name: Notarize the disk images
         if: steps.signing.outputs.identity != '-'
         env:
@@ -207,18 +245,32 @@ jobs:
               exit 1
             fi
             xcrun stapler staple "$dmg"
+            app="$(dirname "$dmg")/Bit.app"
+            # The app's ticket can take a moment to reach Apple's CDN.
+            for _ in 1 2 3 4 5; do
+              xcrun stapler staple "$app" && break
+              sleep 20
+            done
+            xcrun stapler validate "$app"
           done
           rm "$key"
 
       # Desktop files are renamed to bit-desktop-* so they never collide with
-      # the CLI archives, and use the same x64/arm64 names.
+      # the CLI archives, and use the same x64/arm64 names. The macOS .zip is
+      # the in-app update archive: the signed (and, with a Developer ID,
+      # notarized and stapled) Bit.app.
       - name: Collect desktop files
+        env:
+          SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         shell: bash
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
           for goarch in arm64:arm64 amd64:x64; do
             go="${goarch%%:*}" arch="${goarch#*:}"
+            app="desktop/build/darwin-${go}/Bit.app"
+            [[ "$SIGN_IDENTITY" == - ]] || xcrun stapler validate "$app"
+            ditto -c -k --keepParent "$app" "dist/bit-desktop-${version}-macos-${arch}.zip"
             mv "desktop/build/darwin-${go}"/*.dmg "dist/bit-desktop-${version}-macos-${arch}.dmg"
             mv "desktop/build/linux-${go}/bit-${version}-linux-${go}.tar.gz" "dist/bit-desktop-${version}-linux-${arch}.tar.gz"
             mv "desktop/build/linux-${go}"/*.deb "dist/bit-desktop_${version}_${arch}.deb"
@@ -250,21 +302,32 @@ jobs:
         working-directory: dist
         run: sha256sum -- * > checksums.txt
 
-      # latest.json: what bit update and the cloud's Workers page read, the
-      # version and each target's CLI archive.
+      # latest.json: what bit update, the desktop app and the cloud's Workers
+      # page read: the version, the minimum safe version (older installs must
+      # update) with its message, and each target's CLI and desktop archive.
       - name: Create latest.json
         working-directory: dist
+        env:
+          MIN: ${{ needs.tag.outputs.min }}
+          MESSAGE: ${{ needs.tag.outputs.message }}
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
           base="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}"
-          jq -n --arg v "$version" --arg base "$base" --rawfile sums checksums.txt '
-            {version: $v, cli: ($sums | split("\n") | map(select(endswith(".tar.gz")) | split("  ")
-              | select(.[1] | startswith("bit-" + $v + "-")))
-              | map({key: (.[1] | ltrimstr("bit-" + $v + "-") | rtrimstr(".tar.gz")), value: {url: ($base + "/" + .[1]), sha256: .[0]}})
-              | from_entries)}' > latest.json
+          jq -n --arg v "$version" --arg base "$base" --arg min "$MIN" --arg message "$MESSAGE" \
+            --rawfile sums checksums.txt '
+            # The files named <prefix><target><ext>, by target.
+            def assets($prefix; $ext): $sums | split("\n") | map(split("  ")
+              | select(length == 2 and (.[1] | startswith($prefix) and endswith($ext))))
+              | map({key: (.[1] | ltrimstr($prefix) | rtrimstr($ext)), value: {url: ($base + "/" + .[1]), sha256: .[0]}})
+              | from_entries;
+            {version: $v, min: $min, message: $message,
+             cli: assets("bit-" + $v + "-"; ".tar.gz"),
+             # macOS updates from the .zip, Linux from the .tar.gz (only Linux has one).
+             desktop: (assets("bit-desktop-" + $v + "-"; ".zip") + assets("bit-desktop-" + $v + "-"; ".tar.gz"))}' > latest.json
           cat latest.json
           [[ "$(jq '.cli | length' latest.json)" == 4 ]]
+          [[ "$(jq '.desktop | length' latest.json)" == 4 ]]
 
       - name: Publish release
         env:

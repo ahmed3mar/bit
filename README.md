@@ -86,6 +86,17 @@ curl -fLO https://github.com/ahmed3mar/bit/releases/download/v<version>/checksum
 sha256sum -c checksums.txt --ignore-missing   # macOS: shasum -a 256 -c checksums.txt --ignore-missing
 ```
 
+## Releasing
+
+Run the **Release** workflow. Besides `tag` and `ref`, it takes:
+
+- `min_version`: the lowest safe version (`x.y.z`, at most the release's version). Installs below it must update to the latest release, for example after a security fix. Leave it blank to keep the previous release's minimum.
+- `message`: shown to users who are forced to update.
+
+Both go into the release's `latest.json`, which the CLI and desktop app read. Its `desktop` section points each platform at its update archive: `bit-desktop-<version>-macos-<arch>.zip` (the notarized Bit.app) or `bit-desktop-<version>-linux-<arch>.tar.gz`.
+
+To change the minimum without a release, run **Set minimum version** with `min_version` (blank removes it) and `message`. It rewrites `latest.json` on the latest release.
+
 ## Uninstall
 
 ```bash
