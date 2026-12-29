@@ -1,0 +1,1 @@
+The marketplace description now discloses local logging of allowed and blocked commands, the log path, and the 30-day default retention. Verified that the entry matches bit-plugins and the pin is unchanged. My prior review finding is resolved.

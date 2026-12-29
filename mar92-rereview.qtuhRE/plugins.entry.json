@@ -1,0 +1,14 @@
+{
+  "category": "Developer Tools",
+  "description": "cc-safety-net (third party): blocks destructive commands (git reset --hard, force push, rm -rf) and reads of secrets before they run, at no model cost. Keeps a local log of allowed and blocked commands (~/.cc-safety-net/logs/, 30 days by default). Needs Node 22+.",
+  "name": "cc-safety-net",
+  "policy": {
+    "authentication": "ON_INSTALL",
+    "installation": "AVAILABLE"
+  },
+  "source": {
+    "repo": "kenryu42/cc-safety-net",
+    "sha": "20f3dae871e00a1a30f405a7f502adeafef8190d",
+    "source": "github"
+  }
+}

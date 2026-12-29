@@ -1,0 +1,2 @@
+#!/bin/sh
+printf "%s\n" "$3" >> "$GH_LOG"

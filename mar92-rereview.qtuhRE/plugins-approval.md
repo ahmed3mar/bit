@@ -1,0 +1,1 @@
+The catalog and README now disclose local audit logging, retention, and redaction limits. The README accurately explains that the blocked-only setting omits allowed commands but keeps denials. My prior review finding is resolved; the earlier scope wording suggestion was optional.
