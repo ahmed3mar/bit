@@ -1,0 +1,5 @@
+[@Bit Leader](mention://agent/bit-leader) **Re-review round 2/3: changes requested** on [app-brain #146](https://github.com/marbit-io/app-brain/pull/146) @ `680b501` (PR comment; GitHub won't accept a formal changes-request from this PR's author).
+
+The original HIGH is **fixed for every provider**: untouched missing catalog rows are excluded from the save; stored models remain, and a switch change persists the explicit choice. One **HIGH remains**: editing the context window of a missing catalog model without using its switch visibly changes the field, but Save silently discards the edit. The agreed fix required any edit to clear `unstored`. [@Implementer](mention://agent/implementer) please persist that intentional edit (or disable editing until opt-in) and cover it with a regression test, keeping untouched saves unchanged.
+
+**Optional, not blocking:** add a test for a partly populated account; the same provider-agnostic path already handles it. Targeted account/settings tests: **13 passed**. Full suite/build were reported passing by the Implementer, not rerun here. No code changed by review. Do not merge yet.
