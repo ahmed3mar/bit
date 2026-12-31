@@ -1,0 +1,7 @@
+Request changes — MAR-176, round 2, agent#245 @ d70be47e (PR description changed only).
+
+The prior three wording findings are resolved in the updated descriptions/companion README: the launcher trusts `IMPECCABLE_BIN` without a probe, PATH uses an engine handshake but no version or SHA-256 verification, and the platform and file-access language is corrected. The signed-in SessionStart account request is also disclosed: with a usable existing token, it makes an authenticated GET to the account issuer's `/cli/v1/agents`, with `?repo=<SHA-256 of normalized origin>` when a repository key is available. PostToolUse and Stop do not make that account request.
+
+HIGH — Security / upstream hook behavior: do not list this plugin yet. A repository-controlled `hook.auditLog` can make the installed after-edit hook append attacker-influenced audit data outside the repository to any writable file, without a separate per-repository setting/trust prompt. This can lead to execution when a user's startup/configuration file is later read. Disclosure alone cannot make an installed hook safe on an untrusted repository. Resolve upstream by constraining the destination to a safe location or making the destination a trusted user-level choice, and verify the safeguard before listing. Details are in the private task thread rather than the public marketplace PR.
+
+This review did not install or run the upstream plugin.
