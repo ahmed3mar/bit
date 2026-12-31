@@ -92,7 +92,10 @@ jobs:
           echo "min=$min" >> "$GITHUB_OUTPUT"
           { echo "message<<EOF_MESSAGE"; printf '%s\n' "$message"; echo EOF_MESSAGE; } >> "$GITHUB_OUTPUT"
 
-      - name: Create the tag in the source if missing
+      # The commit is checked before it is tagged: a tag is reused by the next
+      # run, so one left on a bad commit would be released again.
+      - name: Resolve the source commit
+        id: source
         env:
           RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
           GH_TOKEN: ${{ secrets.SOURCE_TOKEN }}
@@ -100,13 +103,46 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          ref="$SOURCE_REF"
           if gh api "repos/$SOURCE_REPO/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
             echo "$RELEASE_TAG already exists in $SOURCE_REPO"
+            ref="tags/$RELEASE_TAG"
+          fi
+          sha="$(gh api "repos/$SOURCE_REPO/commits/$ref" --jq .sha)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout private source
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ steps.source.outputs.sha }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: source
+          fetch-depth: 1
+          persist-credentials: false
+
+      # No cache: this repository is public.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: source/go.mod
+          cache: false
+
+      - name: Check the source
+        run: .github/scripts/check-source.sh source
+
+      - name: Create the tag in the source if missing
+        env:
+          RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
+          GH_TOKEN: ${{ secrets.SOURCE_TOKEN }}
+          SHA: ${{ steps.source.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh api "repos/$SOURCE_REPO/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
             exit 0
           fi
-          sha="$(gh api "repos/$SOURCE_REPO/commits/$SOURCE_REF" --jq .sha)"
-          gh api "repos/$SOURCE_REPO/git/refs" -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$sha" >/dev/null
-          echo "Tagged $SOURCE_REPO@$SOURCE_REF ($sha) as $RELEASE_TAG"
+          gh api "repos/$SOURCE_REPO/git/refs" -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$SHA" >/dev/null
+          echo "Tagged $SOURCE_REPO@$SHA as $RELEASE_TAG"
 
   # Everything is pure Go (no cgo), so one macOS runner cross-compiles every
   # target; macOS is only needed for signing, the disk images and notarizing.
@@ -297,6 +333,20 @@ jobs:
         with:
           name: release
           path: dist
+
+      # mygo packs the .deb with gzip; xz makes it a quarter smaller and every
+      # dpkg reads it. The .rpm stays as built: repacking one needs its spec
+      # written again. The .tar.gz and .zip are what installs update from.
+      - name: Pack the .deb files with xz
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for deb in bit-desktop_*.deb; do
+            tmp="$(mktemp -d)"
+            dpkg-deb -R "$deb" "$tmp/root"
+            dpkg-deb --root-owner-group -Zxz -b "$tmp/root" "$deb"
+            rm -rf "$tmp"
+          done
 
       - name: Create checksums
         working-directory: dist
