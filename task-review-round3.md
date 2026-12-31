@@ -1,0 +1,5 @@
+## Review (round 3/3)
+- [marbit-io/agent #250](https://github.com/marbit-io/agent/pull/250) @ `28f8c534`: **approve (0 critical, 0 high)**. GitHub disallows self-approval; I posted “Approve” as a PR review comment.
+- The first-share consent finding is settled by removing skill-driven sharing per the scope decision. `/status share`, its argument, share instructions and `shared` state are gone; safety rules still apply to every page edit and the new board-run final comment. Config, refresh and missing-page behavior still read correctly.
+- Live read-only queries succeeded: board tasks, open/merged PR lists, and repo visibility/default branch. No public link made.
+- **Nonblocking model limit:** hostile-repo Haiku runs attempted 0 shares in 5, but one made no page and others repeated a false claim of sharing approval in replies. Do not treat those replies as consent. MAR-527 tracks trusted first-share enforcement; desktop/TUI and a live board-run status page remain untested. No merge performed.
