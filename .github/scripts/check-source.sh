@@ -7,6 +7,7 @@
 # nothing else of what go says.
 set -euo pipefail
 
+quiet="$(cd "$(dirname "$0")" && pwd)/quiet.sh"
 cd "$1"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -34,8 +35,8 @@ fi
 
 # as `just size` builds them
 build() {
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "$1" build -trimpath -ldflags="-s -w" -o "$tmp/$2" "$3" >"$tmp/log" 2>&1 ||
-    fail "$2 did not build"
+  "$quiet" "$2 linux-x64" env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go -C "$1" build -trimpath -ldflags="-s -w" -o "$tmp/$2" "$3"
   binaries+=("$2=$tmp/$2")
 }
 binaries=()

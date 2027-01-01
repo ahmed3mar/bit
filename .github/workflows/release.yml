@@ -39,6 +39,7 @@ jobs:
     environment: production
     outputs:
       release_tag: ${{ steps.resolve.outputs.release_tag }}
+      sha: ${{ steps.source.outputs.sha }}
       min: ${{ steps.min.outputs.min }}
       message: ${{ steps.min.outputs.message }}
     steps:
@@ -138,7 +139,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # A tag made or moved since the check must still be on that commit.
           if gh api "repos/$SOURCE_REPO/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            tagged="$(gh api "repos/$SOURCE_REPO/commits/tags/$RELEASE_TAG" --jq .sha)"
+            if [[ "$tagged" != "$SHA" ]]; then
+              echo "::error::$RELEASE_TAG is not on the commit that was checked; run the release again" >&2
+              exit 1
+            fi
             exit 0
           fi
           gh api "repos/$SOURCE_REPO/git/refs" -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$SHA" >/dev/null
@@ -154,20 +161,27 @@ jobs:
     env:
       RELEASE_TAG: ${{ needs.tag.outputs.release_tag }}
     steps:
-      - name: Checkout private source at tag
+      - name: Checkout the checked private source
         uses: actions/checkout@v5
         with:
           repository: ${{ env.SOURCE_REPO }}
-          ref: ${{ env.RELEASE_TAG }}
+          ref: ${{ needs.tag.outputs.sha }}
           token: ${{ secrets.SOURCE_TOKEN }}
           fetch-depth: 1
 
+      # After the source, which would remove it.
+      - name: Checkout the release scripts
+        uses: actions/checkout@v5
+        with:
+          path: .release
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # No cache: this repository is public.
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            desktop/go.sum
+          cache: false
 
       - name: Build the CLI
         shell: bash
@@ -176,15 +190,28 @@ jobs:
           version="${RELEASE_TAG#v}"
           module="$(awk '/^module /{print $2}' go.mod)"
           mkdir -p dist
+          quiet="$PWD/.release/.github/scripts/quiet.sh"
           for pair in darwin/arm64:macos-arm64 darwin/amd64:macos-x64 linux/arm64:linux-arm64 linux/amd64:linux-x64; do
             target="${pair%%:*}" name="bit-${version}-${pair#*:}"
-            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath \
+            "$quiet" "bit ${pair#*:}" env CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath \
               -ldflags "-s -w -X ${module}/cli.Version=${version}" \
               -o "dist/${name}/bit" ./cmd/bit
             # The worker plugin beside it: bit update swaps both, and
-            # `bit plugin install <archive>/worker` installs it.
-            (cd plugins/worker && CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath \
-              -ldflags "-s -w" -o "../../dist/${name}/worker/bin/bit-worker" .)
+            # `bit plugin install <archive>/worker` installs it. It is a
+            # launcher where the source has one, else its own program.
+            worker="dist/${name}/worker/bin/bit-worker"
+            if [[ -f plugins/worker/bit-worker.sh ]]; then
+              mkdir -p "$(dirname "$worker")"
+              sed "s/0\.0\.0-dev/${version}/" plugins/worker/bit-worker.sh > "$worker"
+              chmod 755 "$worker"
+              grep -qF "$version" "$worker" || {
+                echo "::error::the worker launcher took no version" >&2
+                exit 1
+              }
+            else
+              "$quiet" "bit-worker ${pair#*:}" env CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" \
+                go -C plugins/worker build -trimpath -ldflags "-s -w" -o "$PWD/$worker" .
+            fi
             cp -R plugins/worker/.bit plugins/worker/.claude-plugin "dist/${name}/worker/"
             COPYFILE_DISABLE=1 tar -C dist -czf "dist/${name}.tar.gz" "$name"
             rm -rf "dist/${name}"
@@ -235,7 +262,8 @@ jobs:
           for arch in arm64:arm64 amd64:x86_64; do
             out="desktop/resources/darwin-${arch%%:*}/bit-voice"
             mkdir -p "$(dirname "$out")"
-            swiftc -O -target "${arch#*:}-apple-macos14.0" "$src"/*.swift -o "$out" \
+            .release/.github/scripts/quiet.sh "voice helper ${arch%%:*}" \
+              swiftc -O -target "${arch#*:}-apple-macos14.0" "$src"/*.swift -o "$out" \
               -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$src/Info.plist"
           done
 
@@ -247,7 +275,8 @@ jobs:
         run: |
           set -euo pipefail
           jq --arg v "${RELEASE_TAG#v}" '.version = $v' mygo.json > mygo.json.tmp && mv mygo.json.tmp mygo.json
-          go tool mygo build -sign "$SIGN_IDENTITY" \
+          ../.release/.github/scripts/quiet.sh "desktop darwin and linux" \
+            go tool mygo build -sign "$SIGN_IDENTITY" \
             -platform darwin/arm64,darwin/amd64,linux/arm64,linux/amd64
 
       # Notarizing needs an App Store Connect API key (Developer role): the .p8
